@@ -23,6 +23,11 @@ homeclimatcontrol-2.0/
 ├── backend/
 │   ├── server.py               # Flask REST API
 │   └── requirements.txt
+├── docs/                       # All project documentation
+│   ├── architecture_ru.md
+│   ├── architecture.md
+│   ├── readme_ru.md
+│   └── readme.md
 ├── frontend/
 │   ├── index.html
 │   ├── style.css
