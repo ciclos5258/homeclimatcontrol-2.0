@@ -1,82 +1,124 @@
-version: '3.8'
+version: "3.8"
 
 services:
+
   db:
     image: timescale/timescaledb:latest-pg16
     container_name: climat_db
     restart: always
+
     environment:
-      POSTGRES_USER: climat
-      POSTGRES_PASSWORD: secret
-      POSTGRES_DB: climat_monitor
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+
     networks:
       - app-network
+
     ports:
       - "127.0.0.1:5432:5432"
+
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./init-db:/docker-entrypoint-initdb.d # Монтируем скрипты инициализации
+
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U climat -d climat_monitor"]
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"
+        ]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  mqtt_listener:
-    build:
-      context: .
-      dockerfile: Dockerfile.listener # Создадим отдельный Dockerfile для слушателя
-    container_name: climat_mqtt_listener
-    restart: always
-    depends_on:
-      db:
-        condition: service_healthy # Ждем, пока БД будет готова
-    environment:
-      DB_HOST: db
-      DB_PORT: 5432
-      DB_NAME: climat_monitor
-      DB_USER: climat
-      DB_PASSWORD: secret
-      MQTT_BROKER: 172.17.0.1 # IP MQTT-брокера
-      MQTT_PORT: 1883
-      MQTT_TOPIC: "esp32/sensors"
-      MQTT_USER: climat
-      MQTT_PASSWORD: password
-    networks:
-      - app-network
 
-  web:
-    build: .
-    container_name: climat_web
+  mqtt_listener:
+
+    image: rendich/climat-listener:latest
+
+    container_name: climat_mqtt_listener
+
     restart: always
+
     depends_on:
       db:
         condition: service_healthy
-    environment:
-      DATABASE_URL: postgresql://climat:secret@db:5432/climat_monitor
 
-      MQTT_BROKER: 91.199.154.71
+    environment:
+
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+
+      MQTT_BROKER: ${MQTT_BROKER}
+      MQTT_PORT: ${MQTT_PORT}
+      MQTT_TOPIC: ${MQTT_TOPIC}
+      MQTT_USER: ${MQTT_USER}
+      MQTT_PASSWORD: ${MQTT_PASSWORD}
+
     networks:
       - app-network
-    # Порты НЕ публикуем, т.к. трафик пойдёт через nginx
+
+
+
+  web:
+
+    image: rendich/climat-web:latest
+
+    container_name: climat_web
+
+    restart: always
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+    environment:
+
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+
+      MQTT_BROKER: ${MQTT_BROKER}
+
+    networks:
+      - app-network
+
+
 
   nginx:
+
     image: nginx:latest
+
     container_name: climat_nginx
+
     restart: always
+
     ports:
+
       - "127.0.0.1:8080:80"
+
     volumes:
+
       - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
-      # Для HTTPS
+
     depends_on:
+
       - web
+
     networks:
+
       - app-network
 
+
+
 networks:
+
   app-network:
     driver: bridge
 
+
+
 volumes:
+
   pgdata:

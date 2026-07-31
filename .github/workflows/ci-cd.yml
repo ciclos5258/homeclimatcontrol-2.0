@@ -1,0 +1,106 @@
+name: CI/CD
+
+
+on:
+
+  push:
+
+    branches:
+      - main
+
+
+
+jobs:
+
+
+  build:
+
+
+    runs-on: ubuntu-latest
+
+
+    steps:
+
+
+      - name: Checkout
+
+        uses: actions/checkout@v4
+
+
+
+      - name: Login Docker Hub
+
+        uses: docker/login-action@v3
+
+        with:
+
+          username: ${{ secrets.DOCKER_USERNAME }}
+
+          password: ${{ secrets.DOCKER_TOKEN }}
+
+
+
+      - name: Build web image
+
+        run: |
+
+          docker build \
+          -t rendich/climat-web:latest .
+
+
+
+      - name: Build listener image
+
+        run: |
+
+          docker build \
+          -f Dockerfile.listener \
+          -t rendich/climat-listener:latest .
+
+
+
+      - name: Push images
+
+        run: |
+
+          docker push rendich/climat-web:latest
+
+          docker push rendich/climat-listener:latest
+
+
+
+
+  deploy:
+
+
+    needs: build
+
+    runs-on: ubuntu-latest
+
+
+    steps:
+
+
+      - name: Deploy VPS
+
+        uses: appleboy/ssh-action@v1
+
+
+        with:
+
+          host: ${{ secrets.VPS_HOST }}
+
+          username: ${{ secrets.VPS_USER }}
+
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+
+          script: |
+
+            cd ~/climat
+
+            docker compose pull
+
+            docker compose up -d
+
+            docker image prune -f
