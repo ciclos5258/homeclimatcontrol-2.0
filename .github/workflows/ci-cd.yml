@@ -46,7 +46,7 @@ jobs:
         run: |
 
           docker build \
-          -t rendich/climat-web:latest .
+          -t rendich/climat-monitor:latest .
 
 
 
@@ -64,7 +64,7 @@ jobs:
 
         run: |
 
-          docker push rendich/climat-web:latest
+          docker push rendich/climat-monitor:latest
 
           docker push rendich/climat-listener:latest
 
