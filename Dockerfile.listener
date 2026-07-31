@@ -6,6 +6,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf 
 
 RUN pip install --no-cache-dir paho-mqtt psycopg2-binary
 
-COPY listener.py .
+COPY backend/listener.py .
 
 CMD ["python", "listener.py"]

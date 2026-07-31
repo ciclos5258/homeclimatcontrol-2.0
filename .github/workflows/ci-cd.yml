@@ -106,4 +106,3 @@ jobs:
 
             docker image prune -f
 
-            # test changes
