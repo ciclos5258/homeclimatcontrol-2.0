@@ -12,6 +12,7 @@ The ESP32 microcontroller (DHT22) publishes data via MQTT; a separate MQTT liste
 - **MQTT Broker:** Mosquitto (running on host machine)
 - **Proxy:** Nginx (Docker internal + host system for HTTPS termination, Let's Encrypt)
 - **Frontend:** JavaScript (native), HTML5, Chart.js
+- **CI/CD:** GitHub Actions (image build, push to Docker Hub, automated VPS deploy over SSH)
 - **Orchestration:** Docker Compose V2, BuildKit
 
 ---
@@ -20,6 +21,9 @@ The ESP32 microcontroller (DHT22) publishes data via MQTT; a separate MQTT liste
 
 ```text
 homeclimatcontrol-2.0/
+├── .github/
+│   └── workflows/
+│       └── ci-cd.yml            # build + auto-deploy pipeline
 ├── backend/
 │   ├── server.py               # Flask REST API
 │   └── requirements.txt
@@ -27,7 +31,8 @@ homeclimatcontrol-2.0/
 │   ├── architecture_ru.md
 │   ├── architecture.md
 │   ├── readme_ru.md
-│   └── readme.md
+│   ├── readme.md
+│   └── postmortems/             # incident write-ups: what broke and why
 ├── frontend/
 │   ├── index.html
 │   ├── style.css
@@ -38,7 +43,7 @@ homeclimatcontrol-2.0/
 ├── init-db/
 │   └── 01-init.sql             # SQL script to create tables (auto-executed on first start)
 ├── docker-compose.yml
-├── Dockerfile                  # for climat_web (Flask + Gunicorn)
+├── Dockerfile                  # for climat_monitor (Flask + Gunicorn, "web" service)
 ├── Dockerfile.listener         # for climat_mqtt_listener
 ├── listener.py                 # MQTT listener script (with auto-reconnect)
 └── .dockerignore
@@ -56,6 +61,7 @@ homeclimatcontrol-2.0/
 - 🔒 **Nginx reverse proxy** – host Nginx terminates HTTPS (Let's Encrypt) and forwards to internal Docker Nginx
 - ⚙️ **Environment-based configuration** – all settings via `docker-compose.yml` (can be extended with `.env`)
 - 🔄 **Auto-reconnect MQTT listener** – survives temporary network drops
+- 🤖 **Automated CI/CD** – GitHub Actions builds, pushes, and deploys on every push to `main`/`ci-cd`
 
 ---
 
@@ -83,10 +89,10 @@ ESP32 + DHT22
          │
          ▼
 ┌──────────────────┐
-│ climat_web       │ (Flask + Gunicorn container)
+│ climat_monitor    │ (Flask + Gunicorn container)
 │ REST API + static│
 └────────┬─────────┘
-         │ http://climat_web:8000
+         │ http://climat_monitor:8000
          ▼
 ┌──────────────────┐
 │ climat_nginx     │ (internal Docker Nginx)
@@ -107,10 +113,11 @@ ESP32 + DHT22
 **Key points:**
 
 - All containers are on a dedicated bridge network `app-network`.
-- `climat_db` is not exposed to the host; only `climat_web` and `climat_mqtt_listener` connect internally.
+- `climat_db` is not exposed to the host; only `climat_monitor` and `climat_mqtt_listener` connect internally.
 - Host Mosquitto must be reachable from the listener container (using host's Docker gateway IP or `extra_hosts`).
-- Internal `climat_nginx` uses a dynamic upstream with `resolver 127.0.0.11` to avoid startup failures when `web` isn't ready.
+- Internal `climat_nginx` uses a dynamic upstream with `resolver 127.0.0.11` to avoid startup failures when the backend isn't ready.
 - The database column for device identifier is `device_id` (formerly documented as `sensor_id`).
+- Deployment is fully automated via GitHub Actions — see [`docs/architecture.md`](architecture.md#-cicd-pipeline) for details.
 
 ---
 
@@ -240,6 +247,10 @@ sudo ufw allow 1883/tcp
 sudo ufw enable
 ```
 
+### 7. Future updates — handled by CI/CD
+
+Steps 1–6 are only needed once, for the initial deployment on a fresh server. After that, every push to `main`/`ci-cd` automatically builds the images, pushes them to Docker Hub, and redeploys the VPS via GitHub Actions — no more manual `docker compose` commands on the server. See [`docs/architecture.md`](architecture.md#-cicd-pipeline) for the pipeline details, required secrets, and common pitfalls.
+
 ---
 
 ## 🔐 Security
@@ -276,12 +287,13 @@ python server.py
 
 | Symptom | Possible Cause | Fix |
 |---------|---------------|-----|
-| 502 Bad Gateway | Internal nginx cannot reach `climat_web` | Check upstream configuration |
+| 502 Bad Gateway | Internal nginx cannot reach `climat_monitor` | Check upstream configuration |
 | 500 Internal Server Error | Database hostname not resolved, or column name mismatch (using `sensor_id` instead of `device_id`) | Verify Docker network and update SQL queries |
 | No new data, listener logs stopped | MQTT connection dropped, no auto-reconnect | Update `listener.py` with `on_disconnect` handler, rebuild image |
 | `/api/data` returns empty while `/api/latest` works | Wrong `device` parameter (e.g., `esp32_main`), or period too short | Use `device=esp32_1` and longer period (e.g., `7d`) |
 | Ports busy | Another web server is running | Use host Nginx only, map internal proxy to `127.0.0.1:8080` |
 | Tables missing | Init scripts didn't run | Recreate database volume (`docker compose down -v`) |
+| CI/CD deploy fails | See `docs/postmortems/` — most past failures are already documented there (Docker Hub auth, image name drift, DNS resolution inside the Docker network) | Match the symptom to the relevant postmortem |
 
 Useful commands:
 
@@ -293,6 +305,8 @@ docker compose exec db psql -U climat -d climat_monitor -c "SELECT count(*) FROM
 docker compose logs mqtt_listener -f
 ```
 
+Detailed write-ups of past incidents (timeline + root cause) live in [`docs/postmortems/`](postmortems/).
+
 ---
 
 ## 📝 Roadmap
@@ -301,6 +315,7 @@ docker compose logs mqtt_listener -f
 - [ ] User authentication
 - [ ] Multiple device support
 - [ ] Telegram/email alerts
+- [ ] `pull_request` trigger in CI/CD — build-only check without deploying to prod
 
 ---
 
